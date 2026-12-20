@@ -25,6 +25,8 @@ export function Fee(arg1:number,arg2:string):Promise<fotoyu.FeeResult>;
 
 export function GetConfig():Promise<core.Settings>;
 
+export function HistoryInfo():Promise<core.HistoryInfo>;
+
 export function HiresAddFolder():Promise<core.Settings>;
 
 export function HiresRefresh():Promise<core.HiresState>;
@@ -60,6 +62,8 @@ export function PhoneURLs():Promise<Array<string>>;
 export function PickFolder():Promise<core.Settings>;
 
 export function Ping():Promise<number>;
+
+export function PruneHistory(arg1:number):Promise<number>;
 
 export function RankingCancel(arg1:string,arg2:string):Promise<void>;
 

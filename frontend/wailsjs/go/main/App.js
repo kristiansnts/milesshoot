@@ -42,6 +42,10 @@ export function GetConfig() {
   return window['go']['main']['App']['GetConfig']();
 }
 
+export function HistoryInfo() {
+  return window['go']['main']['App']['HistoryInfo']();
+}
+
 export function HiresAddFolder() {
   return window['go']['main']['App']['HiresAddFolder']();
 }
@@ -112,6 +116,10 @@ export function PickFolder() {
 
 export function Ping() {
   return window['go']['main']['App']['Ping']();
+}
+
+export function PruneHistory(arg1) {
+  return window['go']['main']['App']['PruneHistory'](arg1);
 }
 
 export function RankingCancel(arg1, arg2) {

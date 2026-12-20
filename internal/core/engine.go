@@ -1,6 +1,9 @@
 package core
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	"milesshoot/internal/fotoyu"
@@ -26,8 +29,14 @@ func NewEngine(dataDir string, emitters ...Emitter) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := LoadStore(dataDir)
+	store, err := OpenStore(dataDir)
+	if err != nil {
+		return nil, err
+	}
 	proc := NewProcessor(dataDir)
+	// Thumbnail per foto dulu disimpan di <dataDir>/thumbnails tapi tidak pernah ditampilkan;
+	// sisa folder lama dibersihkan di latar (bisa puluhan ribu file).
+	go func() { _ = os.RemoveAll(filepath.Join(dataDir, "thumbnails")) }()
 	fy := fotoyu.New(dataDir)
 	me := NewMultiEmitter(emitters...)
 	// Log hanya menyimpan hasil (Terunggah), peringatan & error; catatan "info" cuma saat mode debug.
@@ -115,3 +124,41 @@ func (e *Engine) Status() Status {
 
 // BroadcastStatus dipanggil berkala / setelah perubahan untuk mendorong status ke semua UI.
 func (e *Engine) BroadcastStatus() { e.emit.Emit("status", e.Status()) }
+
+// HistoryInfo: ringkasan riwayat untuk Pengaturan → Riwayat.
+type HistoryInfo struct {
+	Total    int   `json:"total"`    // semua record
+	Finished int   `json:"finished"` // selesai + dobel (yang bisa dihapus)
+	Bytes    int64 `json:"bytes"`    // ukuran riwayat.db di disk
+}
+
+func (e *Engine) HistoryInfo() HistoryInfo {
+	c := e.Store.Counts()
+	return HistoryInfo{Total: c.Total, Finished: c.Done + c.Duplicate, Bytes: e.Store.DiskBytes()}
+}
+
+// PruneHistory menghapus riwayat foto yang sudah selesai/dobel lebih dari `days` hari
+// (0 = semua). Record yang file aslinya masih ada di folder pantau (di luar "Sudah upload")
+// dipertahankan, supaya file itu tidak dianggap baru lalu diolah & dikirim ulang.
+func (e *Engine) PruneHistory(days int) (int, error) {
+	if days < 0 {
+		return 0, fmt.Errorf("jumlah hari tidak valid: %d", days)
+	}
+	var before int64
+	if days > 0 {
+		before = time.Now().Add(-time.Duration(days) * 24 * time.Hour).UnixMilli()
+	}
+	cfg := e.Cfg.Get()
+	keep := func(p string) bool {
+		return RootFor(cfg, p) != "" && !InArchive(cfg, p) && fileExists(p)
+	}
+	n, err := e.Store.Prune(before, keep)
+	if err != nil {
+		return 0, err
+	}
+	if n > 0 {
+		e.Log("ok", fmt.Sprintf("Riwayat dihapus: %d foto", n))
+		e.emit.Emit("change", nil)
+	}
+	return n, nil
+}
