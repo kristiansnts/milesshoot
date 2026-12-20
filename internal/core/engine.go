@@ -1,7 +1,10 @@
 package core
 
 import (
+	"time"
+
 	"milesshoot/internal/fotoyu"
+	"milesshoot/internal/sysstat"
 )
 
 // Engine merangkai seluruh core: config, store, scanner, queue, client FotoYu, processor.
@@ -27,6 +30,8 @@ func NewEngine(dataDir string, emitters ...Emitter) (*Engine, error) {
 	proc := NewProcessor(dataDir)
 	fy := fotoyu.New(dataDir)
 	me := NewMultiEmitter(emitters...)
+	// Log hanya menyimpan hasil (Terunggah), peringatan & error; catatan "info" cuma saat mode debug.
+	me.Allow = func(level string) bool { return level != "info" || cfg.Get().Debug }
 
 	uploaders := map[string]Uploader{
 		"local":  LocalUploader{},
@@ -54,6 +59,7 @@ func (e *Engine) AddEmitter(em Emitter) { e.emit.Add(em) }
 func (e *Engine) Log(level, msg string) { e.emit.Log(level, msg) }
 
 func (e *Engine) Start() {
+	sysstat.Start(2 * time.Second)
 	e.Queue.Start()
 	e.Scanner.Start()
 	e.Hires.StartAutoLoop()
@@ -82,6 +88,7 @@ type Status struct {
 	Performance string             `json:"performance"`
 	Speed       Speed              `json:"speed"`
 	Folders     []FolderStat       `json:"folders"` // progres per folder sumber (cuma berarti saat >1 folder aktif)
+	CPU         int                `json:"cpu"`     // persen CPU seluruh sistem terpakai; -1 = belum terukur
 }
 
 func (e *Engine) Status() Status {
@@ -102,6 +109,7 @@ func (e *Engine) Status() Status {
 		Performance: cfg.Performance,
 		Speed:       e.Queue.Speed(counts.Pending + counts.Uploading),
 		Folders:     e.Queue.FolderProgress(),
+		CPU:         sysstat.CPUPercent(),
 	}
 }
 

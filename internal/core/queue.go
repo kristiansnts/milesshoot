@@ -30,7 +30,8 @@ func perfLimits(mode string) limits {
 	case "hemat":
 		return limits{2, 1, 1}
 	case "ngebut":
-		n := runtime.NumCPU() - 1
+		// ~75% core untuk olah gambar: sisanya untuk tampilan & aplikasi lain supaya tidak lag.
+		n := runtime.NumCPU() * 3 / 4
 		if n < 1 {
 			n = 1
 		}
@@ -133,8 +134,42 @@ type UploadQueue struct {
 	uploadGate  gate
 	hashGate    gate
 
+	// Event "change" digabung: tiap event membuat UI meminta status penuh, jadi ratusan foto
+	// masuk sekaligus tidak boleh menjadi ratusan permintaan (lihat changed()).
+	changeMu      sync.Mutex
+	changeLast    time.Time
+	changePending bool
+
 	trigger chan struct{}
 	stop    chan struct{}
+}
+
+const changeEvery = 400 * time.Millisecond
+
+// changed memberi tahu UI ada perubahan antrean, paling sering sekali per changeEvery.
+// Event pertama langsung terkirim; yang datang berdekatan dikumpulkan jadi satu kiriman di ujung jeda.
+func (q *UploadQueue) changed() {
+	q.changeMu.Lock()
+	if q.changePending {
+		q.changeMu.Unlock()
+		return
+	}
+	wait := changeEvery - time.Since(q.changeLast)
+	if wait <= 0 {
+		q.changeLast = time.Now()
+		q.changeMu.Unlock()
+		q.emit.Emit("change", nil)
+		return
+	}
+	q.changePending = true
+	q.changeMu.Unlock()
+	time.AfterFunc(wait, func() {
+		q.changeMu.Lock()
+		q.changePending = false
+		q.changeLast = time.Now()
+		q.changeMu.Unlock()
+		q.emit.Emit("change", nil)
+	})
 }
 
 func NewQueue(cfg *Config, store *Store, proc *Processor, uploaders map[string]Uploader, emit Emitter, username func() string) *UploadQueue {
@@ -263,12 +298,7 @@ func (q *UploadQueue) AddFile(path string, size int64) {
 			q.setPath(q.duplicatePaths, moved, true)
 			q.setPath(q.duplicatePaths, path, false)
 		}
-		acct := ""
-		if prev != nil && prev.Account != "" {
-			acct = " ke @" + prev.Account
-		}
-		q.emit.Log("info", fmt.Sprintf("Dilewati (file sama sudah pernah diunggah%s): %s", acct, filepath.Base(path)))
-		q.emit.Emit("change", nil)
+		q.changed()
 		return // tetap di duplicatePaths agar tak di-hash ulang
 	}
 
@@ -278,8 +308,7 @@ func (q *UploadQueue) AddFile(path string, size int64) {
 		MTime: fileMTimeMs(path), Status: "pending", AddedAt: nowMs(),
 		Event: cfg.Event.Name, Destination: cfg.Destination,
 	})
-	q.emit.Log("info", "Masuk antrean: "+filepath.Base(path))
-	q.emit.Emit("change", nil)
+	q.changed()
 	q.wake()
 }
 
@@ -306,8 +335,7 @@ func (q *UploadQueue) AddDirect(path string) (bool, error) {
 		MTime: fileMTimeMs(path), Status: "pending", AddedAt: nowMs(), Requeue: true,
 		Event: cfg.Event.Name, Destination: cfg.Destination,
 	})
-	q.emit.Log("info", "Masuk antrean: "+filepath.Base(path))
-	q.emit.Emit("change", nil)
+	q.changed()
 	q.wake()
 	return true, nil
 }
@@ -413,7 +441,7 @@ func (q *UploadQueue) pump() {
 	active := q.active
 	q.mu.Unlock()
 	if started {
-		q.emit.Emit("change", nil)
+		q.changed()
 	}
 
 	// Saringan nomor eksklusif ("hanya ganjil"/"hanya genap"): begitu antreannya habis,
@@ -487,7 +515,7 @@ func (q *UploadQueue) run(job Record) {
 			meta.Price = pickPrice(cfg, true)
 			q.uploadGate.enter(lim.uploads)
 			q.store.Update(job.MD5, func(r *Record) { r.Stage = "mengunggah" })
-			q.emit.Emit("change", nil)
+			q.changed()
 			res, err = up.UploadVideo(VideoJob{Video: pv, Meta: meta, Cfg: cfg})
 			q.uploadGate.leave()
 			bytesIn, bytesOut, thumbSrc = job.Size, int64(len(pv.Zip)), pv.FirstFrame
@@ -509,7 +537,7 @@ func (q *UploadQueue) run(job Record) {
 			}
 			q.uploadGate.enter(lim.uploads)
 			q.store.Update(job.MD5, func(r *Record) { r.Stage = "mengunggah" })
-			q.emit.Emit("change", nil)
+			q.changed()
 			res, err = up.Upload(PhotoJob{Buffer: prep.Buffer, FileName: fileName, Width: prep.Width, Height: prep.Height, Meta: meta, Cfg: cfg})
 			q.uploadGate.leave()
 			bytesIn, bytesOut, thumbSrc = prep.BytesIn, prep.BytesOut, prep.Buffer
@@ -664,12 +692,9 @@ func (q *UploadQueue) handleError(job Record, kind string, cfg Settings, err err
 				r.Path = moved
 			}
 		})
-		level := "warn"
-		verb := "Ditolak FotoYu"
-		if own {
-			level, verb = "info", "Dilewati"
+		if !own { // dobel milik akun sendiri = sudah pernah naik, tidak perlu dicatat
+			q.emit.Log("warn", fmt.Sprintf("Ditolak FotoYu: %s — %s", job.Name, msg))
 		}
-		q.emit.Log(level, fmt.Sprintf("%s: %s — %s", verb, job.Name, msg))
 		return
 	}
 
@@ -828,7 +853,7 @@ func (q *UploadQueue) Pause(reason string) {
 	if reason == "manual" {
 		q.cfg.Set(func(s *Settings) { s.AutoUpload = false })
 	}
-	q.emit.Emit("change", nil)
+	q.changed()
 }
 
 func (q *UploadQueue) Resume() {
@@ -842,7 +867,7 @@ func (q *UploadQueue) Resume() {
 	if q.cfg.Get().AutoUpload == false {
 		q.cfg.Set(func(s *Settings) { s.AutoUpload = true })
 	}
-	q.emit.Emit("change", nil)
+	q.changed()
 	q.wake()
 }
 
@@ -853,12 +878,18 @@ func (q *UploadQueue) Paused() (bool, string, string) {
 }
 
 func (q *UploadQueue) RetryFailed() {
+	// Kumpulkan dulu, baru Update di luar ForEach: Update butuh kunci tulis, sedangkan ForEach
+	// memegang kunci baca — memanggilnya di dalam membuat aplikasi macet (deadlock).
+	var failed []string
 	q.store.ForEach(func(r *Record) {
 		if r.Status == "failed" {
-			q.store.Update(r.MD5, func(x *Record) { x.Status = "pending"; x.Attempts = 0; x.Error = ""; x.NextAttempt = 0 })
+			failed = append(failed, r.MD5)
 		}
 	})
-	q.emit.Emit("change", nil)
+	for _, m := range failed {
+		q.store.Update(m, func(x *Record) { x.Status = "pending"; x.Attempts = 0; x.Error = ""; x.NextAttempt = 0 })
+	}
+	q.changed()
 	q.wake()
 }
 

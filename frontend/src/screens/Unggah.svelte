@@ -41,6 +41,7 @@
   // ---- progres kecepatan (bukan grafik riwayat — cuma angka hidup, gaya MAS EDY) ----
   $: speed = (st && st.speed) || { mbps: 0, perMin: 0, etaSec: -1, elapsedSec: 0 };
   $: antreCount = c.pending + c.uploading;
+  $: cpu = st && typeof st.cpu === "number" ? st.cpu : -1;
 
   // ring tiap metrik diisi relatif ke nilai tertinggi yang pernah terlihat sesi ini
   // (MAS EDY menyebutnya "peak") — supaya ring selalu punya arti meski tanpa batas atas tetap.
@@ -78,6 +79,7 @@
     { label: "kecepatan", text: speed.mbps.toLocaleString("id-ID"), unit: "Mbps", color: "var(--accent)", pct: ringPct(speed.mbps, peak.mbps) },
     { label: "sisa waktu", text: fmtEta(speed.etaSec), unit: "", color: "var(--ci-lil)", pct: speed.etaSec < 0 ? 0 : 100 - ringPct(speed.etaSec, peak.eta) },
     { label: "lama upload", text: fmtDur(speed.elapsedSec), unit: "", color: "var(--muted)", pct: ringPct(speed.elapsedSec, 1800) },
+    { label: "cpu", text: cpu < 0 ? "—" : String(cpu), unit: cpu < 0 ? "" : "%", color: cpu >= 90 ? "var(--bad)" : cpu >= 70 ? "var(--warn)" : "var(--good)", pct: Math.max(0, cpu) },
   ];
 
   async function patch(obj) {

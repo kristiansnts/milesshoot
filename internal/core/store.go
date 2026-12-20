@@ -43,6 +43,7 @@ type Store struct {
 	mu        sync.RWMutex
 	records   map[string]*Record // md5 -> record
 	pathIndex map[string]string  // path -> md5
+	counts    Counts             // dijaga bertahap di Add/Update/Remove — Counts() tidak perlu menelusuri semua record
 	file      string
 
 	saveTimer  *time.Timer
@@ -63,8 +64,12 @@ func LoadStore(dataDir string) *Store {
 				if r.Status == "uploading" { // mati saat proses -> antre lagi
 					r.Status = "pending"
 				}
+				if old, ok := s.records[r.MD5]; ok {
+					s.counts.add(old.Status, -1)
+				}
 				s.records[r.MD5] = r
 				s.pathIndex[r.Path] = r.MD5
+				s.counts.add(r.Status, 1)
 			}
 		}
 	}
@@ -97,8 +102,12 @@ func (s *Store) KnownPath(p string) bool {
 
 func (s *Store) Add(r *Record) {
 	s.mu.Lock()
+	if old, ok := s.records[r.MD5]; ok {
+		s.counts.add(old.Status, -1)
+	}
 	s.records[r.MD5] = r
 	s.pathIndex[r.Path] = r.MD5
+	s.counts.add(r.Status, 1)
 	s.mu.Unlock()
 	s.saveSoon()
 }
@@ -112,8 +121,12 @@ func (s *Store) Update(md5 string, patch func(*Record)) *Record {
 		s.mu.Unlock()
 		return nil
 	}
-	oldPath := r.Path
+	oldPath, oldStatus := r.Path, r.Status
 	patch(r)
+	if r.Status != oldStatus {
+		s.counts.add(oldStatus, -1)
+		s.counts.add(r.Status, 1)
+	}
 	if r.Path != oldPath {
 		if s.pathIndex[oldPath] == md5 {
 			delete(s.pathIndex, oldPath)
@@ -137,6 +150,7 @@ func (s *Store) Remove(md5 string) bool {
 		delete(s.pathIndex, r.Path)
 	}
 	delete(s.records, md5)
+	s.counts.add(r.Status, -1)
 	s.mu.Unlock()
 	s.saveSoon()
 	return true
@@ -173,23 +187,23 @@ type Counts struct {
 func (s *Store) Counts() Counts {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	c := Counts{}
-	for _, r := range s.records {
-		c.Total++
-		switch r.Status {
-		case "pending":
-			c.Pending++
-		case "uploading":
-			c.Uploading++
-		case "done":
-			c.Done++
-		case "failed":
-			c.Failed++
-		case "duplicate":
-			c.Duplicate++
-		}
+	return s.counts
+}
+
+func (c *Counts) add(status string, d int) {
+	c.Total += d
+	switch status {
+	case "pending":
+		c.Pending += d
+	case "uploading":
+		c.Uploading += d
+	case "done":
+		c.Done += d
+	case "failed":
+		c.Failed += d
+	case "duplicate":
+		c.Duplicate += d
 	}
-	return c
 }
 
 // Simpan tertunda (dikumpulkan), tapi paling lambat tiap 3 detik saat terus berubah,

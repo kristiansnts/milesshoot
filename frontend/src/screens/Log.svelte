@@ -12,14 +12,18 @@
   $: cfg = $config;
   $: debugOn = cfg && cfg.debug;
 
+  // Muat ulang hanya bila ada catatan baru, paling sering sekali per 2 dtk: saat unggah ramai,
+  // mengambil ulang 1000 baris tiap ada catatan membuat UI berat.
+  let dirty = true;
   async function load() {
+    if (!dirty) return;
+    dirty = false;
     try {
-      const r = await api.logTail(800);
+      const r = await api.logTail(1000);
       if (r) lines = r;
     } catch {}
   }
-  // muat ulang saat ada catatan baru (event log) + tiap 2 dtk sebagai jaring pengaman
-  $: $liveLogs, load();
+  $: $liveLogs, (dirty = true);
   onMount(() => {
     load();
     api.logFile().then((f) => (file = f || "")).catch(() => {});

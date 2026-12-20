@@ -18,7 +18,7 @@ type LogLine struct {
 	Msg   string `json:"msg"`
 }
 
-const logRing = 2000
+const logRing = 1000
 
 type FileLogger struct {
 	mu   sync.Mutex
