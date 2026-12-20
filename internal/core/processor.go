@@ -34,13 +34,9 @@ type Prepared struct {
 	LUTApplied bool
 }
 
-type Processor struct {
-	thumbDir string
-}
+type Processor struct{}
 
-func NewProcessor(dataDir string) *Processor {
-	return &Processor{thumbDir: filepath.Join(dataDir, "thumbnails")}
-}
+func NewProcessor(dataDir string) *Processor { return &Processor{} }
 
 var jpegExt = map[string]bool{".jpg": true, ".jpeg": true}
 
@@ -164,45 +160,6 @@ func GradeJPEG(buf []byte, lut LUT) []byte {
 		return buf
 	}
 	return out.Bytes()
-}
-
-// SaveThumb menyimpan pratinjau kecil (md5 sebagai nama) dari buffer hasil olah.
-func (p *Processor) SaveThumb(md5hex string, src []byte) bool {
-	if len(src) == 0 {
-		return false
-	}
-	img, _, err := image.Decode(bytes.NewReader(src))
-	if err != nil {
-		return false
-	}
-	b := img.Bounds()
-	w, h := b.Dx(), b.Dy()
-	const tmax = 240
-	nw, nh := w, h
-	if w >= h {
-		nw, nh = tmax, h*tmax/w
-	} else {
-		nw, nh = w*tmax/h, tmax
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
-	xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), img, b, xdraw.Over, nil)
-	_ = os.MkdirAll(p.thumbDir, 0o755)
-	f, err := os.Create(p.ThumbPath(md5hex))
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	return jpeg.Encode(f, dst, &jpeg.Options{Quality: 70}) == nil
-}
-
-func (p *Processor) ThumbPath(md5hex string) string {
-	clean := strings.Map(func(r rune) rune {
-		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F') {
-			return r
-		}
-		return -1
-	}, md5hex)
-	return filepath.Join(p.thumbDir, clean+".jpg")
 }
 
 func fileMTime(path string) time.Time {

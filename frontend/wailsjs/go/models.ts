@@ -210,6 +210,22 @@ export namespace core {
 	        this.autoTone = source["autoTone"];
 	    }
 	}
+	export class HistoryInfo {
+	    total: number;
+	    finished: number;
+	    bytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new HistoryInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.total = source["total"];
+	        this.finished = source["finished"];
+	        this.bytes = source["bytes"];
+	    }
+	}
 	export class HiresMatch {
 	    type: string;
 	    path: string;

@@ -526,3 +526,10 @@ func itoa(n int) string {
 	}
 	return string(b[i:])
 }
+
+// ---------- riwayat ----------
+
+func (a *App) HistoryInfo() core.HistoryInfo { return a.eng.HistoryInfo() }
+
+// PruneHistory: days = 0 → semua riwayat yang sudah selesai.
+func (a *App) PruneHistory(days int) (int, error) { return a.eng.PruneHistory(days) }

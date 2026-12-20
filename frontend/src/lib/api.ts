@@ -33,6 +33,8 @@ export const api = {
   pause: () => (desktop() ? desktop()!.Pause() : post("/api/pause")),
   resume: () => (desktop() ? desktop()!.Resume() : post("/api/resume")),
   retryFailed: () => desktop()?.RetryFailed?.(),
+  historyInfo: () => desktop()?.HistoryInfo?.() ?? Promise.resolve(null),
+  pruneHistory: (days: number) => desktop()?.PruneHistory?.(days) ?? Promise.reject("hanya di desktop"),
   pickFolder: () => desktop()?.PickFolder?.() ?? Promise.resolve(null),
   clearFolder: () => desktop()?.ClearFolder?.() ?? Promise.resolve(null),
   // Folder sumber tambahan (multi-folder, unggah konkuren)

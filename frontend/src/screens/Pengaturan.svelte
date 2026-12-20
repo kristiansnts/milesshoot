@@ -31,6 +31,22 @@
   }
   const rp = (n) => "Rp" + (Number(n) || 0).toLocaleString("id-ID");
 
+  // ---- riwayat (hapus yang sudah selesai) ----
+  let hist = null, pruneDays = 90, pruneArmed = false, pruning = false, pruneMsg = "";
+  const loadHist = async () => { try { hist = await api.historyInfo(); } catch { hist = null; } };
+  const fmtMB = (b) => (b / 1048576).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " MB";
+  function pickPrune(d) { pruneDays = d; pruneArmed = false; }
+  async function prune() {
+    if (!pruneArmed) { pruneArmed = true; return; }
+    pruneArmed = false; pruning = true; pruneMsg = "";
+    try {
+      const n = await api.pruneHistory(pruneDays);
+      pruneMsg = "−" + (n || 0).toLocaleString("id-ID") + " foto";
+    } catch (e) { pruneMsg = "Gagal: " + e; }
+    finally { pruning = false; loadHist(); setTimeout(() => (pruneMsg = ""), 4000); }
+  }
+  $: if (tab === "opsi" && isDesktop()) loadHist();
+
   // ---- kartu memori / card reader ----
   let drives = [];
   const loadDrives = async () => { try { drives = (await api.cardDrives()) || []; } catch { drives = []; } };
@@ -455,6 +471,25 @@
         <button class="sw" class:on={cfg && cfg.video && cfg.video.enabled} on:click={() => patch({ video: { enabled: !(cfg && cfg.video && cfg.video.enabled) } })} aria-label="Unggah video"><i></i></button>
       </div>
     </div>
+
+    {#if isDesktop()}
+      <div class="panel">
+        <div class="ph"><h3>Riwayat</h3><span class="pc">{hist ? hist.total.toLocaleString("id-ID") + " foto · " + fmtMB(hist.bytes) : "…"}</span></div>
+        <div class="row">
+          <div class="oi"><b>Hapus riwayat</b><span>{pruneMsg || (hist ? hist.finished.toLocaleString("id-ID") + " selesai" : "")}</span></div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <div class="seg">
+              <button class:on={pruneDays === 30} on:click={() => pickPrune(30)}>&gt;30 hari</button>
+              <button class:on={pruneDays === 90} on:click={() => pickPrune(90)}>&gt;90 hari</button>
+              <button class:on={pruneDays === 0} on:click={() => pickPrune(0)}>Semua</button>
+            </div>
+            <button class="btn s sm" style={pruneArmed ? "color:var(--bad)" : ""} on:click={prune} disabled={pruning || !hist || !hist.finished}>
+              {pruning ? "Menghapus…" : pruneArmed ? "Yakin?" : "Hapus"}
+            </button>
+          </div>
+        </div>
+      </div>
+    {/if}
 
     <div class="panel">
       <div class="ph"><h3>Olah gambar</h3></div>

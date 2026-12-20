@@ -129,18 +129,8 @@ func (a *App) DiagnosticReport() string {
 		w("- %s → %d foto, diperbesar=%d, mirip=%d, dilewati=%v, galat=%q", filepath.Base(it.Video), len(it.Files), it.Enlarged, it.Similar, it.Skipped, it.Error)
 	}
 
-	recs := a.eng.Store.All()
 	sec("UNGGAHAN SELESAI TERAKHIR (maks 10) — ke mana & ID di FotoYu")
-	var done []core.Record
-	for _, r := range recs {
-		if r.Status == "done" {
-			done = append(done, r)
-		}
-	}
-	sort.Slice(done, func(i, j int) bool { return done[i].DoneAt > done[j].DoneAt })
-	if len(done) > 10 {
-		done = done[:10]
-	}
+	done := a.eng.Store.RecentDone(10)
 	if len(done) == 0 {
 		w("(belum ada)")
 	}
@@ -150,11 +140,11 @@ func (a *App) DiagnosticReport() string {
 
 	sec("FOTO BERMASALAH (terbaru, maks 25)")
 	var bad []core.Record
-	for _, r := range recs {
+	a.eng.Store.ForEachActive(func(r *core.Record) {
 		if r.Status == "failed" || (r.Status == "pending" && r.Error != "") {
-			bad = append(bad, r)
+			bad = append(bad, *r)
 		}
-	}
+	})
 	sort.Slice(bad, func(i, j int) bool { return bad[i].AddedAt > bad[j].AddedAt })
 	if len(bad) > 25 {
 		bad = bad[:25]

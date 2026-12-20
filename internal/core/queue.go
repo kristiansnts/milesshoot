@@ -347,7 +347,7 @@ func (q *UploadQueue) nextJob(cfg Settings) *Record {
 	newest := cfg.UploadOrder != "oldest"
 	var best *Record
 	bestP, bestT := -1, int64(0)
-	q.store.ForEach(func(r *Record) {
+	q.store.ForEachActive(func(r *Record) {
 		if r.Status != "pending" || r.NextAttempt > now {
 			return
 		}
@@ -393,7 +393,7 @@ func parityBlocked(r *Record, cfg Settings) bool {
 // yang tertinggal di antrean tidak dihitung, supaya tidak menahan auto-jeda selamanya.
 func (q *UploadQueue) hasParityPending(cfg Settings) bool {
 	found := false
-	q.store.ForEach(func(r *Record) {
+	q.store.ForEachActive(func(r *Record) {
 		if !found && r.Status == "pending" && !parityBlocked(r, cfg) {
 			found = true
 		}
@@ -493,7 +493,6 @@ func (q *UploadQueue) run(job Record) {
 
 	var res UploadResult
 	var bytesIn, bytesOut int64
-	var thumbSrc []byte
 	var extraKind string = kind
 	var vmeta struct{ w, h, dur int }
 	var err error
@@ -518,7 +517,7 @@ func (q *UploadQueue) run(job Record) {
 			q.changed()
 			res, err = up.UploadVideo(VideoJob{Video: pv, Meta: meta, Cfg: cfg})
 			q.uploadGate.leave()
-			bytesIn, bytesOut, thumbSrc = job.Size, int64(len(pv.Zip)), pv.FirstFrame
+			bytesIn, bytesOut = job.Size, int64(len(pv.Zip))
 			vmeta.w, vmeta.h, vmeta.dur = pv.Width, pv.Height, pv.Duration
 		}
 	} else {
@@ -540,12 +539,11 @@ func (q *UploadQueue) run(job Record) {
 			q.changed()
 			res, err = up.Upload(PhotoJob{Buffer: prep.Buffer, FileName: fileName, Width: prep.Width, Height: prep.Height, Meta: meta, Cfg: cfg})
 			q.uploadGate.leave()
-			bytesIn, bytesOut, thumbSrc = prep.BytesIn, prep.BytesOut, prep.Buffer
+			bytesIn, bytesOut = prep.BytesIn, prep.BytesOut
 		}
 	}
 
 	if err == nil {
-		hasThumb := q.proc.SaveThumb(job.MD5, thumbSrc)
 		finalPath := job.Path
 		if !job.Requeue {
 			if mv := q.moveToArchive(job.Path, cfg); mv != "" {
@@ -566,7 +564,6 @@ func (q *UploadQueue) run(job Record) {
 			r.Destination = cfg.Destination
 			r.Account = res.Account
 			r.Price = meta.Price
-			r.Thumb = hasThumb
 			r.Tree = treeName
 			r.Kind = extraKind
 			r.BytesOut = bytesOut
@@ -881,7 +878,7 @@ func (q *UploadQueue) RetryFailed() {
 	// Kumpulkan dulu, baru Update di luar ForEach: Update butuh kunci tulis, sedangkan ForEach
 	// memegang kunci baca — memanggilnya di dalam membuat aplikasi macet (deadlock).
 	var failed []string
-	q.store.ForEach(func(r *Record) {
+	q.store.ForEachActive(func(r *Record) {
 		if r.Status == "failed" {
 			failed = append(failed, r.MD5)
 		}
@@ -1008,9 +1005,10 @@ type FolderStat struct {
 	Pct     int    `json:"pct"`
 }
 
-// FolderProgress menghitung ringkasan per folder sumber (utama + tambahan) dari isi
-// store saat ini — bukan dari penghitung terpisah, supaya selalu konsisten dengan
-// angka Status.Counts secara keseluruhan.
+// FolderProgress menghitung ringkasan per folder sumber (utama + tambahan) langsung dari
+// riwayat — bukan dari penghitung terpisah, supaya selalu konsisten dengan Status.Counts.
+// Satu kueri berindeks per folder; hanya bila folder saling bertumpuk (satu di dalam yang
+// lain) tiap path dicek satu per satu supaya tidak terhitung dua kali.
 func (q *UploadQueue) FolderProgress() []FolderStat {
 	cfg := q.cfg.Get()
 	roots := AllWatchFolders(cfg)
@@ -1020,23 +1018,32 @@ func (q *UploadQueue) FolderProgress() []FolderStat {
 		stats[i] = FolderStat{Folder: r}
 		idx[r] = i
 	}
-	q.store.ForEach(func(r *Record) {
-		if !q.inCurrent(r, cfg) {
-			return
-		}
-		i, ok := idx[RootFor(cfg, r.Path)]
-		if !ok {
-			return
-		}
-		switch r.Status {
+	tally := func(s *FolderStat, status string, n int) {
+		switch status {
 		case "done":
-			stats[i].Done++
+			s.Done += n
 		case "pending", "uploading":
-			stats[i].Pending++
+			s.Pending += n
 		case "failed":
-			stats[i].Failed++
+			s.Failed += n
 		}
-	})
+	}
+	if rootsOverlap(roots) {
+		for _, root := range roots {
+			q.store.PathsUnder(root, func(p, status string) {
+				if RootFor(cfg, p) != root {
+					return
+				}
+				tally(&stats[idx[root]], status, 1)
+			})
+		}
+	} else {
+		for i, root := range roots {
+			for status, n := range q.store.StatusUnder(root) {
+				tally(&stats[i], status, n)
+			}
+		}
+	}
 	for i := range stats {
 		s := &stats[i]
 		s.Total = s.Done + s.Pending + s.Failed
@@ -1045,6 +1052,21 @@ func (q *UploadQueue) FolderProgress() []FolderStat {
 		}
 	}
 	return stats
+}
+
+// rootsOverlap: ada folder sumber yang sama atau berada di dalam folder sumber lain.
+func rootsOverlap(roots []string) bool {
+	for i, a := range roots {
+		for j, b := range roots {
+			if i == j {
+				continue
+			}
+			if rel, err := filepath.Rel(a, b); err == nil && !strings.HasPrefix(rel, "..") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ---------- pindah ke "Sudah upload" ----------
