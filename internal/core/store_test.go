@@ -2,8 +2,10 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -125,5 +127,46 @@ func TestStoreBackupExpires(t *testing.T) {
 	LoadStore(dir).Close()
 	if _, err := os.Stat(bak); !os.IsNotExist(err) {
 		t.Fatal("cadangan lewat 7 hari harus terhapus")
+	}
+}
+
+func TestStorePrune(t *testing.T) {
+	s := LoadStore(t.TempDir())
+	day := int64(24 * 60 * 60 * 1000)
+	now := nowMs()
+	s.Add(&Record{MD5: "old", Path: "/a/old.jpg", Status: "done", DoneAt: now - 100*day})
+	s.Add(&Record{MD5: "olddup", Path: "/a/dup.jpg", Status: "duplicate", DoneAt: now - 100*day})
+	s.Add(&Record{MD5: "keep", Path: "/w/masih-ada.jpg", Status: "done", DoneAt: now - 100*day})
+	s.Add(&Record{MD5: "new", Path: "/a/new.jpg", Status: "done", DoneAt: now - day})
+	s.Add(&Record{MD5: "wait", Path: "/a/wait.jpg", Status: "pending"})
+	s.Add(&Record{MD5: "fail", Path: "/a/fail.jpg", Status: "failed", DoneAt: 1})
+	for i := 0; i < 3000; i++ { // isi supaya VACUUM terlihat mengecilkan file
+		s.Add(&Record{MD5: fmt.Sprintf("bulk%d", i), Path: fmt.Sprintf("/a/bulk%d.jpg", i), Status: "done", DoneAt: now - 200*day, Error: strings.Repeat("x", 300)})
+	}
+	s.Flush()
+	before := s.DiskBytes()
+
+	keep := func(p string) bool { return p == "/w/masih-ada.jpg" }
+	n, err := s.Prune(now-90*day, keep)
+	if err != nil || n != 3002 {
+		t.Fatalf("Prune 90 hari: n=%d err=%v", n, err)
+	}
+	for _, m := range []string{"keep", "new", "wait", "fail"} {
+		if !s.Has(m) {
+			t.Fatalf("%s tidak boleh terhapus", m)
+		}
+	}
+	if s.Has("old") || s.Has("olddup") {
+		t.Fatal("riwayat lama harus terhapus")
+	}
+	if after := s.DiskBytes(); after >= before {
+		t.Fatalf("file harus mengecil setelah dipadatkan: %d → %d", before, after)
+	}
+	n, _ = s.Prune(0, keep) // "Semua": yang masih di folder pantau tetap aman
+	if n != 1 || !s.Has("keep") || s.Has("new") {
+		t.Fatalf("Prune semua: n=%d", n)
+	}
+	if want := (Counts{Total: 3, Done: 1, Pending: 1, Failed: 1}); s.Counts() != want {
+		t.Fatalf("counts=%+v", s.Counts())
 	}
 }
