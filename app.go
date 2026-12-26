@@ -533,3 +533,10 @@ func (a *App) HistoryInfo() core.HistoryInfo { return a.eng.HistoryInfo() }
 
 // PruneHistory: days = 0 → semua riwayat yang sudah selesai.
 func (a *App) PruneHistory(days int) (int, error) { return a.eng.PruneHistory(days) }
+
+// ClearStaleQueue menghapus antrean dari folder sumber lama yang tidak akan pernah diunggah.
+func (a *App) ClearStaleQueue() int {
+	n := a.eng.ClearStaleQueue()
+	a.eng.BroadcastStatus()
+	return n
+}

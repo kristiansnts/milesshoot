@@ -15,6 +15,8 @@ export function CardDrives():Promise<Array<usbcam.Drive>>;
 
 export function ClearFolder():Promise<core.Settings>;
 
+export function ClearStaleQueue():Promise<number>;
+
 export function DeleteLUT(arg1:string):Promise<Array<core.LUTFile>>;
 
 export function DiagnosticReport():Promise<string>;

@@ -11,6 +11,14 @@
   $: acct = st && st.account;
   $: fyOn = acct && acct.loggedIn;
   $: c = (st && st.counts) || { done: 0, pending: 0, uploading: 0, failed: 0, duplicate: 0 };
+  // antrean dari folder sumber lama: tidak akan pernah diambil antrean, jadi tidak dihitung "antre"
+  $: stale = (st && st.stale) || { pending: 0, failed: 0 };
+  $: staleTotal = stale.pending + stale.failed;
+  async function clearStale() {
+    if (!confirm(`Hapus ${staleTotal.toLocaleString("id-ID")} file folder lama dari antrean?`)) return;
+    await api.clearStaleQueue();
+    peak.antre = 1;
+  }
   // Reset tampilan: simpan angka dasar saat tombol Reset ditekan, lalu kurangkan. Hanya
   // tampilan — riwayat/antrean tidak disentuh (riwayat dipakai untuk deteksi duplikat).
   const BASE_KEY = "fotonaik.unggah.base";
@@ -21,15 +29,15 @@
   let base = loadBase();
   $: shown = {
     done: Math.max(0, c.done - base.done),
-    failed: Math.max(0, c.failed - base.failed),
+    failed: Math.max(0, c.failed - stale.failed - base.failed),
     duplicate: Math.max(0, c.duplicate - base.duplicate),
   };
   function resetStats() {
-    base = { done: c.done, failed: c.failed, duplicate: c.duplicate };
+    base = { done: c.done, failed: c.failed - stale.failed, duplicate: c.duplicate };
     try { localStorage.setItem(BASE_KEY, JSON.stringify(base)); } catch {}
     peak = { antre: 1, gagal: 1, permin: 1, mbps: 1, eta: 1 };
   }
-  $: denom = shown.done + c.pending + c.uploading + shown.failed;
+  $: denom = shown.done + antreCount + shown.failed;
   $: pct = denom > 0 ? Math.round((shown.done / denom) * 100) : 0;
   $: circ = 2 * Math.PI * 42;
   $: paused = st && st.paused;
@@ -40,7 +48,7 @@
 
   // ---- progres kecepatan (bukan grafik riwayat — cuma angka hidup, gaya MAS EDY) ----
   $: speed = (st && st.speed) || { mbps: 0, perMin: 0, etaSec: -1, elapsedSec: 0 };
-  $: antreCount = c.pending + c.uploading;
+  $: antreCount = Math.max(0, c.pending + c.uploading - stale.pending);
   $: cpu = st && typeof st.cpu === "number" ? st.cpu : -1;
 
   // ring tiap metrik diisi relatif ke nilai tertinggi yang pernah terlihat sesi ini
@@ -378,7 +386,13 @@
   </div>
   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 18px 16px">
     <span class="muted" style="font-size:11.5px">{shown.duplicate} duplikat dilewati sesi ini</span>
-    <button class="btn s sm" on:click={resetStats} title="Nolkan angka terunggah, gagal & duplikat (riwayat tidak dihapus)">Reset</button>
+    <span style="display:flex;align-items:center;gap:8px">
+      {#if staleTotal > 0}
+        <span class="muted" style="font-size:11.5px">{staleTotal.toLocaleString("id-ID")} Folder lama</span>
+        <button class="btn s sm" on:click={clearStale}>Kosongkan</button>
+      {/if}
+      <button class="btn s sm" on:click={resetStats} title="Nolkan angka terunggah, gagal & duplikat (riwayat tidak dihapus)">Reset</button>
+    </span>
   </div>
 </div>
 

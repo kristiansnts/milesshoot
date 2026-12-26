@@ -98,12 +98,35 @@ type Status struct {
 	Speed       Speed              `json:"speed"`
 	Folders     []FolderStat       `json:"folders"` // progres per folder sumber (cuma berarti saat >1 folder aktif)
 	CPU         int                `json:"cpu"`     // persen CPU seluruh sistem terpakai; -1 = belum terukur
+	Stale       StaleCounts        `json:"stale"`   // bagian dari Counts yang tertinggal dari folder sumber lama
+}
+
+// StaleCounts: record pending/gagal dari folder sumber yang tidak lagi dipantau (tidak akan diunggah).
+type StaleCounts struct {
+	Pending int `json:"pending"`
+	Failed  int `json:"failed"`
+}
+
+func (e *Engine) staleCounts(cfg Settings) StaleCounts {
+	var sc StaleCounts
+	e.Store.ForEachActive(func(r *Record) {
+		if !e.Queue.isStale(r, cfg) {
+			return
+		}
+		if r.Status == "pending" {
+			sc.Pending++
+		} else {
+			sc.Failed++
+		}
+	})
+	return sc
 }
 
 func (e *Engine) Status() Status {
 	cfg := e.Cfg.Get()
 	paused, reason, msg := e.Queue.Paused()
 	counts := e.Store.Counts()
+	stale := e.staleCounts(cfg)
 	return Status{
 		App:         "milesshoot",
 		Paused:      paused,
@@ -116,14 +139,31 @@ func (e *Engine) Status() Status {
 		Destination: cfg.Destination,
 		Event:       cfg.Event,
 		Performance: cfg.Performance,
-		Speed:       e.Queue.Speed(counts.Pending + counts.Uploading),
+		Speed:       e.Queue.Speed(counts.Pending + counts.Uploading - stale.Pending),
 		Folders:     e.Queue.FolderProgress(),
 		CPU:         sysstat.CPUPercent(),
+		Stale:       stale,
 	}
 }
 
 // BroadcastStatus dipanggil berkala / setelah perubahan untuk mendorong status ke semua UI.
 func (e *Engine) BroadcastStatus() { e.emit.Emit("status", e.Status()) }
+
+// ClearStaleQueue menghapus antrean dari folder sumber lama (lihat StaleCounts). Record-nya
+// dihapus, bukan ditandai, supaya file itu dipindai ulang bila foldernya dipilih lagi.
+func (e *Engine) ClearStaleQueue() int {
+	cfg := e.Cfg.Get()
+	n, err := e.Store.RemoveActive(func(r *Record) bool { return e.Queue.isStale(r, cfg) })
+	if err != nil {
+		e.Log("error", fmt.Sprintf("Gagal mengosongkan antrean folder lama: %v", err))
+		return 0
+	}
+	if n > 0 {
+		e.Log("ok", fmt.Sprintf("Antrean folder lama dikosongkan: %d foto", n))
+		e.emit.Emit("change", nil)
+	}
+	return n
+}
 
 // HistoryInfo: ringkasan riwayat untuk Pengaturan → Riwayat.
 type HistoryInfo struct {

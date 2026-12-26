@@ -379,6 +379,50 @@ func (s *Store) Remove(md5 string) bool {
 	return true
 }
 
+// RemoveActive menghapus semua record aktif yang cocok dengan match dalam satu transaksi
+// (bisa belasan ribu — Remove per baris terlalu lambat). match dinilai di bawah kunci tulis,
+// jadi record yang berubah status sejak dihitung tidak ikut terhapus. match tidak boleh
+// memanggil method Store lain.
+func (s *Store) RemoveActive(match func(*Record) bool) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var del []*Record
+	for _, r := range s.active {
+		if match(r) {
+			del = append(del, r)
+		}
+	}
+	if len(del) == 0 {
+		return 0, nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`DELETE FROM records WHERE md5 = ?`)
+	if err != nil {
+		return 0, err
+	}
+	defer stmt.Close()
+	for _, r := range del {
+		if _, err := stmt.Exec(r.MD5); err != nil {
+			return 0, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	for _, r := range del {
+		delete(s.active, r.MD5)
+		if s.activePath[r.Path] == r.MD5 {
+			delete(s.activePath, r.Path)
+		}
+		s.counts.add(r.Status, -1)
+	}
+	return len(del), nil
+}
+
 // All mengembalikan salinan SEMUA record (membaca seluruh database — hindari di jalur sering).
 func (s *Store) All() []Record {
 	var out []Record

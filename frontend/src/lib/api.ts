@@ -34,6 +34,7 @@ export const api = {
   resume: () => (desktop() ? desktop()!.Resume() : post("/api/resume")),
   retryFailed: () => desktop()?.RetryFailed?.(),
   historyInfo: () => desktop()?.HistoryInfo?.() ?? Promise.resolve(null),
+  clearStaleQueue: () => desktop()?.ClearStaleQueue?.() ?? Promise.resolve(0),
   pruneHistory: (days: number) => desktop()?.PruneHistory?.(days) ?? Promise.reject("hanya di desktop"),
   pickFolder: () => desktop()?.PickFolder?.() ?? Promise.resolve(null),
   clearFolder: () => desktop()?.ClearFolder?.() ?? Promise.resolve(null),

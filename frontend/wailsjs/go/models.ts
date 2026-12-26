@@ -660,6 +660,20 @@ export namespace core {
 		    return a;
 		}
 	}
+	export class StaleCounts {
+	    pending: number;
+	    failed: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new StaleCounts(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.pending = source["pending"];
+	        this.failed = source["failed"];
+	    }
+	}
 	export class Speed {
 	    mbps: number;
 	    perMin: number;
@@ -692,6 +706,7 @@ export namespace core {
 	    performance: string;
 	    speed: Speed;
 	    folders: FolderStat[];
+	    stale: StaleCounts;
 	
 	    static createFrom(source: any = {}) {
 	        return new Status(source);
@@ -712,6 +727,7 @@ export namespace core {
 	        this.performance = source["performance"];
 	        this.speed = this.convertValues(source["speed"], Speed);
 	        this.folders = this.convertValues(source["folders"], FolderStat);
+	        this.stale = this.convertValues(source["stale"], StaleCounts);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

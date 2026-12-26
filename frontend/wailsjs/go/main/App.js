@@ -22,6 +22,10 @@ export function ClearFolder() {
   return window['go']['main']['App']['ClearFolder']();
 }
 
+export function ClearStaleQueue() {
+  return window['go']['main']['App']['ClearStaleQueue']();
+}
+
 export function DeleteLUT(arg1) {
   return window['go']['main']['App']['DeleteLUT'](arg1);
 }

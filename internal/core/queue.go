@@ -414,6 +414,12 @@ func (q *UploadQueue) inCurrent(r *Record, cfg Settings) bool {
 	return RootFor(cfg, r.Path) != ""
 }
 
+// isStale: antrean menunggu/gagal dari folder sumber yang sudah tidak dipilih. nextJob tidak
+// pernah mengambilnya, jadi ia bukan "antre" sungguhan.
+func (q *UploadQueue) isStale(r *Record, cfg Settings) bool {
+	return (r.Status == "pending" || r.Status == "failed") && !q.inCurrent(r, cfg)
+}
+
 func (q *UploadQueue) pump() {
 	q.mu.Lock()
 	now := nowMs()
