@@ -9,7 +9,7 @@ import (
 // boleh terhitung sebagai "antre" seolah-olah akan diunggah, dan harus bisa dikosongkan.
 func TestStaleQueueFromOldFolder(t *testing.T) {
 	dataDir := t.TempDir()
-	cur := filepath.Join(t.TempDir(), "eventBaru")
+	cur := t.TempDir()
 	old := filepath.Join(t.TempDir(), "eventLama")
 
 	eng, err := NewEngine(dataDir, NopEmitter{})

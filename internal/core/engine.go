@@ -109,8 +109,9 @@ type StaleCounts struct {
 
 func (e *Engine) staleCounts(cfg Settings) StaleCounts {
 	var sc StaleCounts
+	missing := missingRoots(cfg)
 	e.Store.ForEachActive(func(r *Record) {
-		if !e.Queue.isStale(r, cfg) {
+		if !e.Queue.isStale(r, cfg, missing) {
 			return
 		}
 		if r.Status == "pending" {
@@ -153,7 +154,8 @@ func (e *Engine) BroadcastStatus() { e.emit.Emit("status", e.Status()) }
 // dihapus, bukan ditandai, supaya file itu dipindai ulang bila foldernya dipilih lagi.
 func (e *Engine) ClearStaleQueue() int {
 	cfg := e.Cfg.Get()
-	n, err := e.Store.RemoveActive(func(r *Record) bool { return e.Queue.isStale(r, cfg) })
+	missing := missingRoots(cfg)
+	n, err := e.Store.RemoveActive(func(r *Record) bool { return e.Queue.isStale(r, cfg, missing) })
 	if err != nil {
 		e.Log("error", fmt.Sprintf("Gagal mengosongkan antrean folder lama: %v", err))
 		return 0

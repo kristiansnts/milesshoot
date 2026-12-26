@@ -414,10 +414,30 @@ func (q *UploadQueue) inCurrent(r *Record, cfg Settings) bool {
 	return RootFor(cfg, r.Path) != ""
 }
 
-// isStale: antrean menunggu/gagal dari folder sumber yang sudah tidak dipilih. nextJob tidak
-// pernah mengambilnya, jadi ia bukan "antre" sungguhan.
-func (q *UploadQueue) isStale(r *Record, cfg Settings) bool {
-	return (r.Status == "pending" || r.Status == "failed") && !q.inCurrent(r, cfg)
+// missingRoots: folder sumber yang masih dipilih tapi sudah tidak ada di disk. Di-stat sekali per
+// panggilan, bukan per record, karena Status() memanggilnya tiap 1,5 detik atas ribuan record.
+func missingRoots(cfg Settings) map[string]bool {
+	missing := map[string]bool{}
+	for _, root := range AllWatchFolders(cfg) {
+		if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
+			missing[root] = true
+		}
+	}
+	return missing
+}
+
+// isStale: antrean menunggu/gagal dari folder sumber yang sudah tidak dipilih, atau yang masih
+// dipilih tapi sudah dihapus dari disk (missing dari missingRoots). Keduanya tidak akan pernah
+// terunggah, jadi bukan "antre" sungguhan.
+func (q *UploadQueue) isStale(r *Record, cfg Settings, missing map[string]bool) bool {
+	if r.Status != "pending" && r.Status != "failed" {
+		return false
+	}
+	if !q.inCurrent(r, cfg) {
+		return true
+	}
+	root := RootFor(cfg, r.Path)
+	return root != "" && missing[root]
 }
 
 func (q *UploadQueue) pump() {
